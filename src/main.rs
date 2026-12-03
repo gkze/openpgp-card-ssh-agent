@@ -5,12 +5,11 @@
 mod card;
 mod ssh;
 
-use card_backend_pcsc::PcscBackend;
 use clap::Parser;
 use openpgp_card::{
     Card,
     ocard::crypto::{HashAlgo, PublicKeyMaterial, SigningAlgo},
-    state::{Open, Transaction},
+    state::Transaction,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use sha2::digest::generic_array::GenericArray;
@@ -216,18 +215,18 @@ impl Session for Backend {
 
         log::debug!("-> SignRequest {:x?}", request);
 
-        let Ok(backends) = PcscBackend::cards(None) else {
+        let Ok(cards) = card::ordered_cards() else {
             log::debug!("Can't find any cards");
             return Err(AgentError::Failure);
         };
 
-        for b in backends.filter_map(|b| b.ok()) {
-            if let Ok(mut card) = Card::<Open>::new(b)
-                && let Ok(mut tx) = card.transaction()
+        for (ident, mut card) in cards {
+            if let Ok(mut tx) = card.transaction()
                 && let Some(pkm) = card::match_ssh_blob(tx.card(), request.credential.key_data())
             {
                 // This card has the key material that we want to sign with,
                 // so we try signing the request with it.
+                log::debug!("Signing SSH request with card {ident}");
                 return do_sign(&mut tx, &request, pkm);
             }
         }
